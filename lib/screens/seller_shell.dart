@@ -10,6 +10,7 @@ import '../mode.dart';
 import '../realtime.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'deals_screen.dart';
 import 'orders_screen.dart';
 import 'product_form_screen.dart';
 import 'products_screen.dart';
@@ -34,8 +35,10 @@ class _SellerShellState extends State<SellerShell> {
   String? _shopId;
   int _tab = 0;
   int _toConfirm = 0;
+  int _pendingDeals = 0;
   Timer? _timer;
   void Function()? _unwatch;
+  void Function()? _unwatchDeals;
 
   Map<String, dynamic>? get _shop =>
       _shops?.where((s) => s['id'] == _shopId).firstOrNull ??
@@ -47,17 +50,54 @@ class _SellerShellState extends State<SellerShell> {
     _load();
     // Pastille des paiements à confirmer : mise à jour en temps réel
     _unwatch = Realtime.instance.watch(_countOrders);
+    // Pastille des offres de prix en attente de réponse
+    _unwatchDeals = Realtime.instance.watch(
+      _countDeals,
+      orders: false,
+      deals: true,
+    );
     // Filet de sécurité si la connexion temps réel tombe
-    _timer = Timer.periodic(const Duration(seconds: 60), (_) => _countOrders());
+    _timer = Timer.periodic(const Duration(seconds: 60), (_) {
+      _countOrders();
+      _countDeals();
+    });
     Realtime.instance.openShopOrders.addListener(_openOrders);
+    Realtime.instance.openShopDeals.addListener(_openDeals);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
     _unwatch?.call();
+    _unwatchDeals?.call();
     Realtime.instance.openShopOrders.removeListener(_openOrders);
+    Realtime.instance.openShopDeals.removeListener(_openDeals);
     super.dispose();
+  }
+
+  /// Offres reçues (notification touchée ou entrée de l'accueil)
+  Future<void> _openDeals() async {
+    final s = _shop;
+    if (!mounted || s == null) return;
+    setState(() => _tab = 0);
+    await Navigator.of(
+      context,
+    ).push(CupertinoPageRoute(builder: (_) => ShopDealsScreen(shop: s)));
+    _countDeals();
+  }
+
+  Future<void> _countDeals() async {
+    final s = _shop;
+    if (s == null || s['status'] != 'APPROVED') return;
+    try {
+      final n = pendingDealsCount(
+        (await Api.instance.shopDeals(s['id'] as String)).cast<Map>(),
+      );
+      if (mounted && n != _pendingDeals) {
+        if (n > _pendingDeals) HapticFeedback.mediumImpact();
+        setState(() => _pendingDeals = n);
+      }
+    } catch (_) {}
   }
 
   /// Notification d'une commande reçue touchée : onglet Commandes
@@ -82,6 +122,7 @@ class _SellerShellState extends State<SellerShell> {
             : list.firstOrNull?['id'] as String?;
       });
       _countOrders();
+      _countDeals();
     } catch (_) {
       if (mounted) setState(() => _shops ??= []);
     }
@@ -133,8 +174,10 @@ class _SellerShellState extends State<SellerShell> {
     setState(() {
       _shopId = id;
       _toConfirm = 0;
+      _pendingDeals = 0;
     });
     _countOrders();
+    _countDeals();
   }
 
   @override
@@ -154,6 +197,8 @@ class _SellerShellState extends State<SellerShell> {
             onPickShop: _pickShop,
             onTab: (i) => setState(() => _tab = i),
             onChanged: _load,
+            pendingDeals: _pendingDeals,
+            onOpenDeals: _openDeals,
           ),
           ShopOrdersScreen(key: key, shop: shop, active: _tab == 1),
           ProductsScreen(key: key, shop: shop),
@@ -163,6 +208,7 @@ class _SellerShellState extends State<SellerShell> {
       bottomNavigationBar: _SellerTabBar(
         index: _tab,
         badge: _toConfirm,
+        homeBadge: _pendingDeals,
         onTap: (i) {
           setState(() => _tab = i);
           if (i == 0) _load();
@@ -175,10 +221,14 @@ class _SellerShellState extends State<SellerShell> {
 class _SellerTabBar extends StatelessWidget {
   final int index;
   final int badge;
+
+  /// Offres de prix en attente (entrée « Offres reçues » de l'accueil)
+  final int homeBadge;
   final ValueChanged<int> onTap;
   const _SellerTabBar({
     required this.index,
     required this.badge,
+    this.homeBadge = 0,
     required this.onTap,
   });
 
@@ -274,6 +324,7 @@ class _SellerTabBar extends StatelessWidget {
                 CupertinoIcons.square_grid_2x2,
                 CupertinoIcons.square_grid_2x2_fill,
                 'Accueil',
+                count: homeBadge,
               ),
               _item(
                 1,
@@ -309,6 +360,10 @@ class SellerHome extends StatefulWidget {
   final VoidCallback onPickShop;
   final ValueChanged<int> onTab;
   final VoidCallback onChanged;
+
+  /// Offres de prix qui attendent la réponse de la boutique
+  final int pendingDeals;
+  final VoidCallback? onOpenDeals;
   const SellerHome({
     super.key,
     required this.shop,
@@ -316,6 +371,8 @@ class SellerHome extends StatefulWidget {
     required this.onPickShop,
     required this.onTab,
     required this.onChanged,
+    this.pendingDeals = 0,
+    this.onOpenDeals,
   });
   @override
   State<SellerHome> createState() => _SellerHomeState();
@@ -525,6 +582,42 @@ class _SellerHomeState extends State<SellerHome> {
                     color: AppColors.accent,
                     title: note.$1,
                     text: note.$2,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (status == 'APPROVED') ...[
+                  Group(
+                    children: [
+                      Cell(
+                        leading: const SettingsIcon(
+                          CupertinoIcons.tag_fill,
+                          color: AppColors.accent,
+                        ),
+                        title: 'Offres reçues',
+                        subtitle: widget.pendingDeals > 0
+                            ? widget.pendingDeals > 1
+                                  ? '${widget.pendingDeals} clients attendent votre réponse'
+                                  : 'Un client attend votre réponse'
+                            : 'Les prix proposés par vos clients',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (widget.pendingDeals > 0)
+                              Pill(
+                                '${widget.pendingDeals}',
+                                background: AppColors.accent,
+                              ),
+                            const SizedBox(width: 6),
+                            const Icon(
+                              CupertinoIcons.chevron_forward,
+                              size: 14,
+                              color: AppColors.faint,
+                            ),
+                          ],
+                        ),
+                        onTap: widget.onOpenDeals,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                 ],

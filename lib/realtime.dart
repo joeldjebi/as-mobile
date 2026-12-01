@@ -11,6 +11,7 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'api.dart';
 import 'mode.dart';
 import 'order_live.dart';
+import 'screens/deals_screen.dart';
 import 'screens/orders_screen.dart';
 import 'theme.dart';
 
@@ -22,7 +23,8 @@ final appMessenger = GlobalKey<ScaffoldMessengerState>();
 ///
 /// Événements reçus :
 ///  - `order:changed` { id, number, status, deliveryStatus, notice? } : une commande a changé ;
-///  - `order:offers` { id, number, notice? } : les propositions des livreurs ont changé.
+///  - `order:offers` { id, number, notice? } : les propositions des livreurs ont changé ;
+///  - `deal:changed` { id, status, productId, audience, shopId?, notice? } : une offre de prix (marchandage) a changé.
 /// Connecté tant que le compte l'est ; reconnecté à la connexion du compte et au retour au premier plan.
 class Realtime with WidgetsBindingObserver {
   Realtime._();
@@ -35,7 +37,11 @@ class Realtime with WidgetsBindingObserver {
 
   final _orderChanged = StreamController<Map>.broadcast();
   final _offersChanged = StreamController<Map>.broadcast();
+  final _dealChanged = StreamController<Map>.broadcast();
   final _resynced = StreamController<void>.broadcast();
+
+  /// Une offre de prix a changé (offre du client ou offre reçue par une boutique)
+  Stream<Map> get dealChanged => _dealChanged.stream;
 
   /// Une commande a changé (commande du client ou commande reçue par une boutique)
   Stream<Map> get orderChanged => _orderChanged.stream;
@@ -48,6 +54,9 @@ class Realtime with WidgetsBindingObserver {
 
   /// Notification d'une commande reçue touchée : l'espace boutique ouvre l'onglet Commandes
   final openShopOrders = ValueNotifier<int>(0);
+
+  /// Notification d'une offre reçue touchée : l'espace boutique ouvre ses offres reçues
+  final openShopDeals = ValueNotifier<int>(0);
 
   bool get connected => _socket?.connected ?? false;
 
@@ -91,6 +100,9 @@ class Realtime with WidgetsBindingObserver {
     });
     s.on('order:offers', (d) {
       if (d is Map) _onOffers(d);
+    });
+    s.on('deal:changed', (d) {
+      if (d is Map) _onDeal(d);
     });
     s.connect();
     _socket = s;
@@ -160,14 +172,28 @@ class Realtime with WidgetsBindingObserver {
     }
   }
 
+  void _onDeal(Map d) {
+    _dealChanged.add(d);
+    final notice = d['notice'];
+    final audience = d['audience'] as String?;
+    if (notice is Map && d['id'] is String && _forProfile(audience)) {
+      Notices.instance.show(
+        notice,
+        audience == 'shop' ? 'deals:${d['shopId'] ?? ''}' : 'deal:${d['id']}',
+      );
+    }
+  }
+
   /// Abonnement d'un écran : [onChange] quand une commande change (seulement [orderId] s'il est donné),
-  /// quand les propositions changent si [offers], et au retour de la connexion.
+  /// quand les propositions changent si [offers], quand une offre de prix change si [deals],
+  /// et au retour de la connexion.
   /// Appels rapprochés regroupés. Renvoie la fonction de désabonnement.
   void Function() watch(
     VoidCallback onChange, {
     String? orderId,
     bool orders = true,
     bool offers = false,
+    bool deals = false,
   }) {
     Timer? debounce;
     void fire() {
@@ -179,6 +205,7 @@ class Realtime with WidgetsBindingObserver {
     final subs = [
       if (orders) orderChanged.where(concerns).listen((_) => fire()),
       if (offers) offersChanged.where(concerns).listen((_) => fire()),
+      if (deals) dealChanged.listen((_) => fire()),
       resynced.listen((_) => fire()),
     ];
     return () {
@@ -271,7 +298,8 @@ class Notices {
     } catch (_) {}
   }
 
-  /// [payload] : `order:<id>` (commande du client) ou `shop:<id>` (commande reçue)
+  /// [payload] : `order:<id>` (commande du client), `shop:<id>` (commande reçue),
+  /// `deal:<id>` (offre de prix du client) ou `deals:<shopId>` (offres reçues par la boutique)
   Future<void> show(Map notice, String payload) async {
     final title = '${notice['title'] ?? ''}'.trim();
     final body = '${notice['body'] ?? ''}'.trim();
@@ -366,17 +394,22 @@ class Notices {
     final id = payload.substring(i + 1);
     final nav = appNavigator.currentState;
     if (nav == null) return;
-    if (kind == 'shop') {
+    if (kind == 'shop' || kind == 'deals') {
+      final open = kind == 'shop'
+          ? Realtime.instance.openShopOrders
+          : Realtime.instance.openShopDeals;
       nav.popUntil((r) => r.isFirst);
       if (AppMode.instance.seller) {
-        Realtime.instance.openShopOrders.value++;
+        open.value++;
       } else {
-        // L'espace boutique s'affiche à l'image suivante, puis ouvre ses commandes
+        // L'espace boutique s'affiche à l'image suivante, puis ouvre ses commandes / offres
         await AppMode.instance.setSeller(true);
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => Realtime.instance.openShopOrders.value++,
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) => open.value++);
       }
+      return;
+    }
+    if (kind == 'deal') {
+      nav.push(CupertinoPageRoute(builder: (_) => const MyDealsScreen()));
       return;
     }
     nav.push(CupertinoPageRoute(builder: (_) => OrderScreen(id: id)));

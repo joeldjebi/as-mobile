@@ -47,6 +47,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
   late bool _trackStock = p?['stock'] != null;
   late int? _prepay = (p?['prepayPercent'] as num?)?.toInt();
   late bool _active = p == null || p!['status'] == 'ACTIVE';
+  late bool _negotiable = p?['negotiable'] == true;
   late final List<_Variant> _variants = [
     for (final v in ((p?['variants'] as List?) ?? []).cast<Map>())
       _Variant()
@@ -194,6 +195,7 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
       'wholesaleMinQty': wholesale == null ? null : _int(_minQty),
       'stock': _trackStock && _variants.isEmpty ? (_int(_stock) ?? 0) : null,
       'prepayPercent': _prepay,
+      'negotiable': _negotiable,
       'variants': [
         for (final v in _variants)
           if (v.label.text.trim().isNotEmpty)
@@ -375,6 +377,17 @@ class _ProductFormScreenState extends State<ProductFormScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 10),
+        Card(
+          child: SwitchListTile(
+            title: const Text('Accepte les offres'),
+            subtitle: const Text(
+              'Comme au marché : les clients proposent leur prix, vous acceptez, refusez ou faites le vôtre',
+            ),
+            value: _negotiable,
+            onChanged: (v) => setState(() => _negotiable = v),
+          ),
+        ),
         const SectionTitle('Paiement avant livraison'),
         PrepayPicker(
           value: _prepay,

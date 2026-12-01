@@ -8,6 +8,7 @@ import '../mode.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'auth_screen.dart';
+import 'deals_screen.dart';
 import 'orders_screen.dart';
 import 'reseller_screen.dart';
 import 'shop_form_screen.dart';
@@ -272,6 +273,20 @@ class _AccountScreenState extends State<AccountScreen> {
                           context,
                           CupertinoPageRoute(
                             builder: (_) => const OrdersScreen(),
+                          ),
+                        ),
+                      ),
+                      Cell(
+                        leading: const SettingsIcon(
+                          CupertinoIcons.tag_fill,
+                          color: AppColors.accent,
+                        ),
+                        title: 'Mes offres',
+                        subtitle: 'Vos prix proposés aux boutiques',
+                        onTap: () => Navigator.push(
+                          context,
+                          CupertinoPageRoute(
+                            builder: (_) => const MyDealsScreen(),
                           ),
                         ),
                       ),

@@ -854,12 +854,16 @@ class QtyStepper extends StatelessWidget {
   final int qty;
   final ValueChanged<int> onChanged;
   final int min;
+
+  /// Quantité maximale (prix négocié pour une quantité donnée) ; null = sans limite
+  final int? max;
   final bool compact;
   const QtyStepper({
     super.key,
     required this.qty,
     required this.onChanged,
     this.min = 1,
+    this.max,
     this.compact = false,
   });
   @override
@@ -903,7 +907,10 @@ class QtyStepper extends StatelessWidget {
               ),
             ),
           ),
-          btn(CupertinoIcons.plus, () => onChanged(qty + 1)),
+          btn(
+            CupertinoIcons.plus,
+            max == null || qty < max! ? () => onChanged(qty + 1) : null,
+          ),
         ],
       ),
     );

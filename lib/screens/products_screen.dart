@@ -204,6 +204,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                 : p['totalStock'] == 0
                                 ? 'rupture'
                                 : '${p['totalStock']} en stock',
+                            if (p['negotiable'] == true) 'prix à débattre',
                             if (p['status'] == 'REMOVED')
                               'retiré par Adjamé-Smart'
                             else if ((p['reports'] ?? 0) > 0)

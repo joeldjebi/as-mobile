@@ -5,9 +5,11 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../api.dart';
 import '../cart.dart';
+import '../realtime.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'auth_screen.dart';
+import 'deals_screen.dart';
 import 'home_screen.dart';
 import 'reseller_screen.dart';
 import 'shop_page.dart';
@@ -30,10 +32,60 @@ class _ProductScreenState extends State<ProductScreen> {
   int _qty = 1;
   bool _failed = false;
 
+  /// Dernière offre de prix du client sur ce produit (marchandage)
+  Map? _deal;
+  void Function()? _unwatch;
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadDeal();
+    // Réponse de la boutique à l'offre : fiche mise à jour en temps réel
+    _unwatch = Realtime.instance.watch(_loadDeal, orders: false, deals: true);
+  }
+
+  @override
+  void dispose() {
+    _unwatch?.call();
+    super.dispose();
+  }
+
+  /// Offre la plus récente sur ce produit : ouverte, ou terminée depuis peu (moins de 2 jours)
+  Future<void> _loadDeal() async {
+    if (!Api.instance.loggedIn) return;
+    try {
+      final all = (await Api.instance.myDeals()).cast<Map>().where(
+        (d) => d['productId'] == widget.id,
+      );
+      final recent = DateTime.now().subtract(const Duration(days: 2));
+      final d = all.where(dealIsLive).firstOrNull ?? all.firstOrNull;
+      final keep =
+          d != null &&
+          (dealIsLive(d) ||
+              (d['status'] != 'USED' &&
+                  (DateTime.tryParse('${d['updatedAt']}')?.isAfter(recent) ??
+                      false)));
+      if (mounted) setState(() => _deal = keep ? d : null);
+    } catch (_) {}
+  }
+
+  /// « Proposer un prix » : connexion demandée, puis feuille de saisie
+  Future<void> _propose(Map<String, dynamic> p) async {
+    final ok = await requireAuth(
+      context,
+      reason: 'Connectez-vous pour proposer votre prix',
+    );
+    if (!ok || !mounted) return;
+    final d = await proposeDealSheet(
+      context,
+      p,
+      variantId: _variant,
+      qty: _qty,
+    );
+    if (d == null || !mounted) return;
+    setState(() => _deal = d);
+    showInfo(context, 'Offre envoyée : la boutique vous répond vite');
   }
 
   Future<void> _load() async {
@@ -262,6 +314,16 @@ class _ProductScreenState extends State<ProductScreen> {
     final loaded = _p != null;
     final reseller = Api.instance.user?['resellerStatus'] == 'APPROVED';
     final prepay = (p['prepayPercent'] as num?)?.toInt() ?? 100;
+    // Marchandage : bouton visible tant qu'aucune réponse de la boutique n'attend le client
+    final dealOpen =
+        _deal != null && dealIsLive(_deal!) && _deal!['status'] != 'PENDING';
+    final canPropose =
+        p['negotiable'] == true &&
+        loaded &&
+        !out &&
+        shop != null &&
+        !dealOpen &&
+        price >= 2;
 
     return Scaffold(
       backgroundColor: AppColors.surface,
@@ -371,6 +433,22 @@ class _ProductScreenState extends State<ProductScreen> {
                       ),
                     ],
                   ),
+                  if (_deal != null && loaded) ...[
+                    const SizedBox(height: 16),
+                    DealPanel(
+                      deal: _deal!,
+                      product: p,
+                      onChanged: _loadDeal,
+                      onPropose: () => _propose(p),
+                      onAdded: () {
+                        setState(() {});
+                        _addedSheet(
+                          p['name'] as String,
+                          photos.isEmpty ? null : photos.first,
+                        );
+                      },
+                    ),
+                  ],
                   if (p['hasWholesale'] == true) ...[
                     const SizedBox(height: 18),
                     p['wholesalePrice'] != null
@@ -491,7 +569,9 @@ class _ProductScreenState extends State<ProductScreen> {
                       ),
                     ],
                   ),
-                  SizedBox(height: tabBarHeight(context) + 20),
+                  SizedBox(
+                    height: tabBarHeight(context) + (canPropose ? 66 : 20),
+                  ),
                 ],
               ),
             ),
@@ -513,27 +593,52 @@ class _ProductScreenState extends State<ProductScreen> {
           opacity: 0.8,
           child: Padding(
             padding: const EdgeInsets.all(6),
-            child: Row(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                QtyStepper(
-                  qty: _qty,
-                  onChanged: (q) => setState(() => _qty = q),
+                Row(
+                  children: [
+                    QtyStepper(
+                      qty: _qty,
+                      onChanged: (q) => setState(() => _qty = q),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: !loaded || out || shop == null
+                            ? null
+                            : () => _add(p, variants),
+                        child: FittedBox(
+                          child: Text(
+                            out
+                                ? 'Épuisé'
+                                : 'Ajouter · ${formatMoney(price * _qty)}',
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: !loaded || out || shop == null
-                        ? null
-                        : () => _add(p, variants),
-                    child: FittedBox(
-                      child: Text(
-                        out
-                            ? 'Épuisé'
-                            : 'Ajouter · ${formatMoney(price * _qty)}',
+                if (canPropose) ...[
+                  const SizedBox(height: 6),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 42),
+                      ),
+                      onPressed: () => _propose(p),
+                      icon: const Icon(CupertinoIcons.tag, size: 17),
+                      label: Text(
+                        _deal != null &&
+                                _deal!['status'] == 'PENDING' &&
+                                dealIsLive(_deal!)
+                            ? 'Changer mon offre'
+                            : 'Proposer un prix',
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

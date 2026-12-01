@@ -14,6 +14,7 @@ import '../order_live.dart';
 import '../realtime.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'deals_screen.dart';
 import 'track_screen.dart';
 
 // ============================================================================
@@ -217,7 +218,13 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       ((api.user?['addresses'] as List?) ?? []).cast<Map>();
   List<Map<String, dynamic>> get _items => [
     for (final i in Cart.instance.items)
-      {'productId': i.productId, 'variantId': i.variantId, 'qty': i.qty},
+      {
+        'productId': i.productId,
+        'variantId': i.variantId,
+        'qty': i.qty,
+        // Prix négocié avec la boutique : appliqué et revérifié par le serveur
+        'dealId': ?i.dealId,
+      },
   ];
 
   @override
@@ -803,7 +810,16 @@ class _OrdersScreenState extends State<OrdersScreen> {
           parent: BouncingScrollPhysics(),
         ),
         slivers: [
-          const LargeTitleBar('Mes commandes'),
+          LargeTitleBar(
+            'Mes commandes',
+            trailing: BarButton(
+              'Mes offres',
+              onTap: () => Navigator.push(
+                context,
+                CupertinoPageRoute(builder: (_) => const MyDealsScreen()),
+              ),
+            ),
+          ),
           CupertinoSliverRefreshControl(onRefresh: _load),
           if (_failed && _orders == null)
             SliverToBoxAdapter(

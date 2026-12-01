@@ -270,6 +270,34 @@ class Api extends ChangeNotifier {
           )
           as Map<String, dynamic>;
 
+  // ---------- Marchandage (offres de prix) ----------
+  /// Le client propose un prix à l'unité (entre 50 % et 99 % du prix affiché)
+  Future<Map<String, dynamic>> proposeDeal(Map<String, dynamic> body) async =>
+      await _request('POST', '/deals', body) as Map<String, dynamic>;
+  Future<List<dynamic>> myDeals() async =>
+      (await _request('GET', '/deals/mine') as List<dynamic>?) ?? [];
+
+  /// [action] : accept (contre-proposition acceptée) ou decline (offre retirée / refusée)
+  Future<Map<String, dynamic>> answerDeal(String id, String action) async =>
+      await _request('POST', '/deals/mine/$id/$action') as Map<String, dynamic>;
+  // Boutique
+  Future<List<dynamic>> shopDeals(String shopId) async =>
+      (await _request('GET', '/deals/shop?shopId=$shopId') as List<dynamic>?) ??
+      [];
+
+  /// [action] : accept, decline ou counter (avec [price])
+  Future<Map<String, dynamic>> shopDealAction(
+    String id,
+    String action, {
+    int? price,
+  }) async =>
+      await _request(
+            'POST',
+            '/deals/shop/$id/$action',
+            price == null ? null : {'price': price},
+          )
+          as Map<String, dynamic>;
+
   // ---------- Mes produits (vendeur) ----------
   Future<List<dynamic>> myProducts(String shopId) async =>
       await _request('GET', '/products/mine?shopId=$shopId') as List<dynamic>;

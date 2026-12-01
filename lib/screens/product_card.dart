@@ -83,6 +83,12 @@ class ProductCard extends StatelessWidget {
                           ),
                         if (p['hasWholesale'] == true)
                           const Pill('Gros', background: AppColors.primary),
+                        if (p['negotiable'] == true)
+                          Pill(
+                            'Prix à débattre',
+                            background: Colors.white.withValues(alpha: 0.92),
+                            foreground: AppColors.primary,
+                          ),
                         if (prepay < 100)
                           Pill(
                             'Acompte $prepay %',

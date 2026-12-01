@@ -16,6 +16,13 @@ class CartItem {
 
   /// Part payée à la commande (définie par la boutique), le reste à la livraison
   final int prepayPercent;
+
+  /// Prix négocié avec la boutique : offre acceptée ([price] = prix convenu), prix affiché d'origine,
+  /// quantité maximale au prix convenu et fin de la réservation (ISO)
+  final String? dealId;
+  final int? listPrice;
+  final int? dealQty;
+  final String? dealExpiresAt;
   int qty;
   CartItem({
     required this.productId,
@@ -28,7 +35,18 @@ class CartItem {
     required this.shopName,
     this.qty = 1,
     this.prepayPercent = 100,
+    this.dealId,
+    this.listPrice,
+    this.dealQty,
+    this.dealExpiresAt,
   });
+
+  bool get negotiated => dealId != null;
+
+  /// Réservation du prix négocié terminée (le serveur le refusera à la commande)
+  bool get dealExpired =>
+      dealExpiresAt != null &&
+      (DateTime.tryParse(dealExpiresAt!)?.isBefore(DateTime.now()) ?? false);
 
   int get subtotal => price * qty;
 
@@ -38,7 +56,8 @@ class CartItem {
       : (subtotal * prepayPercent / 100).round();
   int get dueOnDelivery => subtotal - dueNow;
 
-  String get key => '$productId:${variantId ?? ''}';
+  /// Une ligne au prix négocié reste distincte de la même référence au prix affiché
+  String get key => '$productId:${variantId ?? ''}:${dealId ?? ''}';
   Map<String, dynamic> toJson() => {
     'productId': productId,
     'variantId': variantId,
@@ -50,6 +69,12 @@ class CartItem {
     'shopName': shopName,
     'qty': qty,
     'prepayPercent': prepayPercent,
+    if (dealId != null) ...{
+      'dealId': dealId,
+      'listPrice': listPrice,
+      'dealQty': dealQty,
+      'dealExpiresAt': dealExpiresAt,
+    },
   };
   factory CartItem.fromJson(Map<String, dynamic> j) => CartItem(
     productId: j['productId'],
@@ -62,6 +87,10 @@ class CartItem {
     shopName: j['shopName'],
     qty: (j['qty'] as num).toInt(),
     prepayPercent: (j['prepayPercent'] as num?)?.toInt() ?? 100,
+    dealId: j['dealId'] as String?,
+    listPrice: (j['listPrice'] as num?)?.toInt(),
+    dealQty: (j['dealQty'] as num?)?.toInt(),
+    dealExpiresAt: j['dealExpiresAt'] as String?,
   );
 }
 
@@ -111,7 +140,7 @@ class Cart extends ChangeNotifier {
   void add(CartItem item) {
     final found = items.where((i) => i.key == item.key).firstOrNull;
     if (found != null) {
-      found.qty += item.qty;
+      found.qty = _cap(found, found.qty + item.qty);
     } else {
       items.add(item);
     }
@@ -122,10 +151,16 @@ class Cart extends ChangeNotifier {
     if (qty <= 0) {
       items.remove(item);
     } else {
-      item.qty = qty;
+      item.qty = _cap(item, qty);
     }
     _save();
   }
+
+  /// Prix négocié : quantité limitée à celle convenue avec la boutique
+  int _cap(CartItem i, int qty) =>
+      i.dealQty != null && qty > i.dealQty! ? i.dealQty! : qty;
+
+  bool hasDeal(String dealId) => items.any((i) => i.dealId == dealId);
 
   void clear() {
     items.clear();

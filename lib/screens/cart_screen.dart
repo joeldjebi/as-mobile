@@ -74,6 +74,30 @@ class CartScreen extends StatelessWidget {
               ),
               if (i.variantLabel != null)
                 Text(i.variantLabel!, style: AppText.caption),
+              if (i.negotiated)
+                Padding(
+                  padding: const EdgeInsets.only(top: 3, bottom: 1),
+                  child: Row(
+                    children: [
+                      const Pill(
+                        'Prix négocié',
+                        background: AppColors.primarySoft,
+                        foreground: AppColors.primary,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          i.dealExpired
+                              ? 'Réservation terminée : refaites une offre'
+                              : '${formatMoney(i.price)} l’unité${(i.dealQty ?? 1) > 1 ? ' · ${i.dealQty} max' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppText.caption,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               if (i.prepayPercent < 100)
                 Text(
                   'Acompte ${i.prepayPercent} % à la commande',
@@ -86,14 +110,32 @@ class CartScreen extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      formatMoney(i.price * i.qty),
-                      style: AppText.price,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: formatMoney(i.price * i.qty),
+                            style: AppText.price.copyWith(
+                              color: i.negotiated ? AppColors.primary : null,
+                            ),
+                          ),
+                          if (i.negotiated && (i.listPrice ?? 0) > i.price) ...[
+                            const TextSpan(text: '  '),
+                            TextSpan(
+                              text: formatMoney(i.listPrice! * i.qty),
+                              style: AppText.caption.copyWith(
+                                decoration: TextDecoration.lineThrough,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
                   QtyStepper(
                     qty: i.qty,
                     min: 0,
+                    max: i.dealQty,
                     compact: true,
                     onChanged: (q) => Cart.instance.setQty(i, q),
                   ),
