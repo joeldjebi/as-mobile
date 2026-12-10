@@ -1164,6 +1164,8 @@ class _ShopDealsScreenState extends State<ShopDealsScreen> {
                   ),
                   Text(
                     [
+                      if ((d['customerName'] ?? '').toString().isNotEmpty)
+                        '${d['customerName']}',
                       if (d['variantLabel'] != null) '${d['variantLabel']}',
                       'Quantité : $qty',
                     ].join(' · '),
